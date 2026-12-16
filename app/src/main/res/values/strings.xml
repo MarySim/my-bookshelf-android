@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Моя книжная полка</string>
+    <string name="search_label">Название книги или автор</string>
+    <string name="search">Найти</string>
+    <string name="search_intro">Введи название книги или имя автора.</string>
+    <string name="search_empty">Книги не найдены.</string>
+    <string name="search_error">Не удалось загрузить книги. Проверь подключение и повтори запрос.</string>
+    <string name="retry">Повторить</string>
+    <string name="publication_year">Первое издание: %1$d</string>
+</resources>
