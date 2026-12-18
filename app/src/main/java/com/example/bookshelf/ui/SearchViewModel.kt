@@ -1,17 +1,14 @@
 package com.example.bookshelf.ui
 
-import android.database.sqlite.SQLiteException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.bookshelf.data.BookRepository
 import com.example.bookshelf.domain.Book
+import com.example.bookshelf.domain.LoadUpdate
 import com.example.bookshelf.domain.SearchCriteria
-import com.google.gson.JsonParseException
-import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import retrofit2.HttpException
 
 data class SearchUiState(
     val criteria: SearchCriteria = SearchCriteria(),
@@ -26,23 +23,7 @@ class SearchViewModel(private val repository: BookRepository) : ViewModel() {
     val state = mutableState.asStateFlow()
 
     init {
-        viewModelScope.launch {
-            try {
-                val cached = repository.cachedSearch()
-                if (cached == null) {
-                    mutableState.value = SearchUiState(loading = false)
-                } else {
-                    mutableState.value = SearchUiState(
-                        criteria = cached.criteria,
-                        shownCriteria = cached.criteria.takeIf { cached.books != null },
-                        books = cached.books.orEmpty(),
-                    )
-                    refresh(cached.criteria)
-                }
-            } catch (_: SQLiteException) {
-                mutableState.value = SearchUiState(loading = false, error = true)
-            }
-        }
+        load()
     }
 
     fun onCriteriaChanged(criteria: SearchCriteria) {
@@ -57,21 +38,34 @@ class SearchViewModel(private val repository: BookRepository) : ViewModel() {
         if (!criteria.canSearch || state.value.loading) return
 
         mutableState.value = state.value.copy(criteria = criteria, loading = true, error = false)
-        viewModelScope.launch { refresh(criteria) }
+        load(criteria)
     }
 
-    private suspend fun refresh(criteria: SearchCriteria) {
-        try {
-            val books = repository.search(criteria)
-            mutableState.value = SearchUiState(criteria, criteria, books, loading = false)
-        } catch (_: IOException) {
-            showFailure()
-        } catch (_: HttpException) {
-            showFailure()
-        } catch (_: JsonParseException) {
-            showFailure()
-        } catch (_: SQLiteException) {
-            showFailure()
+    private fun load(criteria: SearchCriteria? = null) {
+        viewModelScope.launch {
+            repository.loadSearch(criteria).collect { update ->
+                when (update) {
+                    is LoadUpdate.Cached -> {
+                        val cached = update.data
+                        mutableState.value = SearchUiState(
+                            criteria = cached.criteria,
+                            shownCriteria = cached.criteria.takeIf { cached.books != null },
+                            books = cached.books.orEmpty(),
+                        )
+                    }
+                    is LoadUpdate.Fresh -> {
+                        val fresh = update.data
+                        mutableState.value = SearchUiState(
+                            criteria = fresh.criteria,
+                            shownCriteria = fresh.criteria,
+                            books = fresh.books.orEmpty(),
+                            loading = false,
+                        )
+                    }
+                    LoadUpdate.Empty -> mutableState.value = SearchUiState(loading = false)
+                    LoadUpdate.Failed -> showFailure()
+                }
+            }
         }
     }
 

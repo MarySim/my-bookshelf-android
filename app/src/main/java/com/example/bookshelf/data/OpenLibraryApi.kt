@@ -1,8 +1,10 @@
 package com.example.bookshelf.data
 
 import com.google.gson.annotations.SerializedName
+import com.google.gson.JsonElement
 import retrofit2.http.GET
 import retrofit2.http.Headers
+import retrofit2.http.Path
 import retrofit2.http.Query
 
 internal interface OpenLibraryApi {
@@ -13,7 +15,13 @@ internal interface OpenLibraryApi {
         @Query("fields") fields: String = "key,title,author_name,first_publish_year,subject",
         @Query("limit") limit: Int = 20,
     ): BookSearchResponse
+
+    @Headers("User-Agent: Bookshelf/1.0 (Android student project)")
+    @GET("works/{id}.json")
+    suspend fun work(@Path("id") id: String): WorkDto
 }
+
+internal data class WorkDto(val title: String?, val description: JsonElement?)
 
 internal data class BookSearchResponse(val docs: List<BookDto>)
 

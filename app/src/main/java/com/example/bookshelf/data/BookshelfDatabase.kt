@@ -20,6 +20,7 @@ import com.example.bookshelf.domain.Book
 import com.example.bookshelf.domain.CachedSearch
 import com.example.bookshelf.domain.CatalogGenre
 import com.example.bookshelf.domain.PublicationPeriod
+import com.example.bookshelf.domain.ReadingStatus
 import com.example.bookshelf.domain.SearchCriteria
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
@@ -48,6 +49,15 @@ internal data class ShelfEntity(
     @Embedded val book: Book,
     // Keep the old nullable column so existing shelves remain readable.
     @ColumnInfo(name = "category") val legacyCategory: String? = null,
+    @ColumnInfo(defaultValue = "'WANT_TO_READ'")
+    val readingStatus: ReadingStatus = ReadingStatus.WANT_TO_READ,
+)
+
+@Entity(tableName = "book_details")
+internal data class BookDetailsEntity(
+    @PrimaryKey val bookId: String,
+    @Embedded val book: Book,
+    val description: String?,
 )
 
 internal class AuthorConverters {
@@ -123,9 +133,27 @@ internal abstract class BookshelfDao {
 
     @Query("DELETE FROM shelf WHERE bookId = :id")
     abstract suspend fun removeFromShelf(id: String)
+
+    @Query("UPDATE shelf SET readingStatus = :status WHERE bookId = :id")
+    abstract suspend fun updateReadingStatus(id: String, status: ReadingStatus)
+
+    @Query("SELECT * FROM book_details WHERE bookId = :id")
+    abstract suspend fun readBookDetails(id: String): BookDetailsEntity?
+
+    @Query("SELECT id, title, authors, firstPublishYear, catalogTopics FROM shelf WHERE bookId = :id")
+    abstract suspend fun readShelfBook(id: String): Book?
+
+    @Query("SELECT id, title, authors, firstPublishYear, catalogTopics FROM cached_books WHERE bookId = :id")
+    abstract suspend fun readCachedBook(id: String): Book?
+
+    @Upsert
+    abstract suspend fun saveBookDetails(details: BookDetailsEntity)
 }
 
-@Database(entities = [CachedBookEntity::class, SearchEntity::class, ShelfEntity::class], version = 2)
+@Database(
+    entities = [CachedBookEntity::class, SearchEntity::class, ShelfEntity::class, BookDetailsEntity::class],
+    version = 4,
+)
 @TypeConverters(AuthorConverters::class)
 internal abstract class BookshelfDatabase : RoomDatabase() {
     abstract fun books(): BookshelfDao
@@ -139,5 +167,27 @@ internal val ADD_CATALOG_FILTERS = object : Migration(1, 2) {
         db.execSQL("ALTER TABLE last_search ADD COLUMN catalogCategory TEXT")
         db.execSQL("ALTER TABLE last_search ADD COLUMN yearFrom INTEGER")
         db.execSQL("ALTER TABLE last_search ADD COLUMN yearTo INTEGER")
+    }
+}
+
+internal val ADD_READING_STATUS = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE shelf ADD COLUMN readingStatus TEXT NOT NULL DEFAULT 'WANT_TO_READ'")
+    }
+}
+
+internal val ADD_BOOK_DETAILS = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS book_details (
+                bookId TEXT NOT NULL PRIMARY KEY,
+                description TEXT,
+                id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                authors TEXT NOT NULL,
+                firstPublishYear INTEGER,
+                catalogTopics TEXT
+            )
+        """.trimIndent())
     }
 }

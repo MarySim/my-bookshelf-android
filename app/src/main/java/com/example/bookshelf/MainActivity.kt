@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -31,9 +33,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
@@ -45,16 +44,34 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.example.bookshelf.data.BookRepository
 import com.example.bookshelf.domain.Book
 import com.example.bookshelf.domain.CatalogGenre
 import com.example.bookshelf.domain.catalogGenre
 import com.example.bookshelf.domain.SearchCriteria
+import com.example.bookshelf.ui.BookDetailsScreen
+import com.example.bookshelf.ui.BookDetailsViewModel
 import com.example.bookshelf.ui.SearchFilters
 import com.example.bookshelf.ui.SearchUiState
 import com.example.bookshelf.ui.SearchViewModel
 import com.example.bookshelf.ui.ShelfScreen
 import com.example.bookshelf.ui.ShelfViewModel
+import kotlinx.serialization.Serializable
+
+@Serializable
+private object SearchRoute
+
+@Serializable
+private object ShelfRoute
+
+@Serializable
+private data class DetailsRoute(val bookId: String)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,36 +87,79 @@ class MainActivity : ComponentActivity() {
             val shelfModel: ShelfViewModel = viewModel(factory = factory)
             val state by searchModel.state.collectAsStateWithLifecycle()
             val shelf by shelfModel.state.collectAsStateWithLifecycle()
-            var selectedTab by rememberSaveable { mutableStateOf(0) }
+            val navController = rememberNavController()
+            val currentEntry by navController.currentBackStackEntryAsState()
+            val destination = currentEntry?.destination
+            val onShelf = destination?.hasRoute<ShelfRoute>() == true
+            val onDetails = destination?.hasRoute<DetailsRoute>() == true
             BookshelfTheme {
                 Scaffold { padding ->
                     Column(Modifier.fillMaxSize().padding(padding)) {
-                        Text(
-                            stringResource(R.string.app_name),
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                            style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif),
-                        )
-                        PrimaryTabRow(selectedTabIndex = selectedTab) {
-                            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 },
-                                text = { Text(stringResource(R.string.search_tab)) })
-                            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 },
-                                text = { Text(stringResource(R.string.shelf_tab)) })
+                        if (!onDetails) {
+                            Text(
+                                stringResource(R.string.app_name),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif),
+                            )
+                            PrimaryTabRow(selectedTabIndex = if (onShelf) 1 else 0) {
+                                Tab(selected = !onShelf, onClick = {
+                                    if (onShelf) navController.popBackStack<SearchRoute>(
+                                        inclusive = false,
+                                        saveState = true,
+                                    )
+                                }, text = { Text(stringResource(R.string.search_tab)) })
+                                Tab(selected = onShelf, onClick = {
+                                    if (!onShelf) navController.navigate(ShelfRoute) {
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                }, text = { Text(stringResource(R.string.shelf_tab)) })
+                            }
                         }
-                        Box(Modifier.weight(1f)) {
-                            if (selectedTab == 0) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = SearchRoute,
+                            modifier = Modifier.weight(1f),
+                            enterTransition = { EnterTransition.None },
+                            exitTransition = { ExitTransition.None },
+                            popEnterTransition = { EnterTransition.None },
+                            popExitTransition = { ExitTransition.None },
+                        ) {
+                            composable<SearchRoute> {
                                 SearchScreen(
                                     state,
-                                    shelf.books.map { it.id }.toSet(),
+                                    shelf.books.map { it.book.id }.toSet(),
                                     shelf.storageError,
                                     searchModel::onCriteriaChanged,
                                     searchModel::onSearch,
                                     { shelfModel.onAdd(it) },
+                                    { navController.navigate(DetailsRoute(it.id)) },
                                 )
-                            } else {
+                            }
+                            composable<ShelfRoute> {
                                 ShelfScreen(
                                     state = shelf,
                                     onCategoryFilterChanged = shelfModel::onCategoryFilterChanged,
+                                    onStatusFilterChanged = shelfModel::onStatusFilterChanged,
+                                    onStatusChanged = { id, status -> shelfModel.onStatusChanged(id, status) },
                                     onRemove = { shelfModel.onRemove(it) },
+                                    onOpen = { navController.navigate(DetailsRoute(it.id)) },
+                                )
+                            }
+                            composable<DetailsRoute> { entry ->
+                                val route = entry.toRoute<DetailsRoute>()
+                                val detailsModel: BookDetailsViewModel = viewModel(factory = viewModelFactory {
+                                    initializer { BookDetailsViewModel(repository, route.bookId) }
+                                })
+                                val details by detailsModel.state.collectAsStateWithLifecycle()
+                                val saved = shelf.books.firstOrNull { it.book.id == route.bookId }
+                                BookDetailsScreen(
+                                    state = details,
+                                    saved = saved,
+                                    onClose = { navController.popBackStack() },
+                                    onRetry = detailsModel::onRetry,
+                                    onAdd = { shelfModel.onAdd(it) },
+                                    onStatusChanged = { shelfModel.onStatusChanged(route.bookId, it) },
                                 )
                             }
                         }
@@ -118,6 +178,7 @@ private fun SearchScreen(
     onCriteriaChanged: (SearchCriteria) -> Unit,
     onSearch: () -> Unit,
     onAdd: (Book) -> Unit,
+    onOpen: (Book) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -156,7 +217,7 @@ private fun SearchScreen(
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(state.books, key = { it.id }) { book ->
                         val onShelf = book.id in savedIds
-                        BookCard(book, showCatalogCategory = true) {
+                        BookCard(book, showCatalogCategory = true, onOpen = { onOpen(book) }) {
                             TextButton(onClick = { onAdd(book) }, enabled = !onShelf) {
                                 Text(stringResource(if (onShelf) R.string.shelf_saved else R.string.shelf_add))
                             }
@@ -172,9 +233,11 @@ private fun SearchScreen(
 internal fun BookCard(
     book: Book,
     showCatalogCategory: Boolean = false,
+    onOpen: () -> Unit,
     actions: @Composable () -> Unit,
 ) {
     Card(
+        onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {

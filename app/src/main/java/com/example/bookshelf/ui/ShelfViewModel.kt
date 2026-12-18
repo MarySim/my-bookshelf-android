@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.bookshelf.data.BookRepository
 import com.example.bookshelf.domain.Book
 import com.example.bookshelf.domain.CatalogGenre
+import com.example.bookshelf.domain.ReadingStatus
+import com.example.bookshelf.domain.ShelfBook
 import com.example.bookshelf.domain.catalogGenre
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -15,17 +17,22 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 internal data class ShelfUiState(
-    val books: List<Book> = emptyList(),
+    val books: List<ShelfBook> = emptyList(),
     val categoryFilter: CatalogGenre? = null,
+    val statusFilter: ReadingStatus? = null,
     val loading: Boolean = true,
     val storageError: Boolean = false,
 ) {
-    val visibleBooks: List<Book>
-        get() = books.filter { categoryFilter == null || it.catalogGenre == categoryFilter }
+    val visibleBooks: List<ShelfBook>
+        get() = books.filter {
+            (categoryFilter == null || it.book.catalogGenre == categoryFilter) &&
+                (statusFilter == null || it.status == statusFilter)
+        }
 }
 
 internal class ShelfViewModel(private val repository: BookRepository) : ViewModel() {
     private val categoryFilter = MutableStateFlow<CatalogGenre?>(null)
+    private val statusFilter = MutableStateFlow<ReadingStatus?>(null)
     private val storageError = MutableStateFlow(false)
 
     val state = combine(
@@ -35,14 +42,22 @@ internal class ShelfViewModel(private val repository: BookRepository) : ViewMode
             emit(emptyList())
         },
         categoryFilter,
+        statusFilter,
         storageError,
-    ) { books, selectedFilter, failed ->
-        ShelfUiState(books, selectedFilter, loading = false, storageError = failed)
+    ) { books, selectedGenre, selectedStatus, failed ->
+        ShelfUiState(books, selectedGenre, selectedStatus, loading = false, storageError = failed)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ShelfUiState())
 
     fun onCategoryFilterChanged(category: CatalogGenre?) {
         categoryFilter.value = category
     }
+
+    fun onStatusFilterChanged(status: ReadingStatus?) {
+        statusFilter.value = status
+    }
+
+    fun onStatusChanged(id: String, status: ReadingStatus) =
+        write { repository.updateReadingStatus(id, status) }
 
     fun onAdd(book: Book) = write { repository.addToShelf(book) }
 
