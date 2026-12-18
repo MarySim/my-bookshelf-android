@@ -10,7 +10,7 @@ internal interface OpenLibraryApi {
     @GET("search.json")
     suspend fun search(
         @Query("q") query: String,
-        @Query("fields") fields: String = "key,title,author_name,first_publish_year",
+        @Query("fields") fields: String = "key,title,author_name,first_publish_year,subject",
         @Query("limit") limit: Int = 20,
     ): BookSearchResponse
 }
@@ -22,4 +22,5 @@ internal data class BookDto(
     val title: String?,
     @SerializedName("author_name") val authors: List<String>?,
     @SerializedName("first_publish_year") val firstPublishYear: Int?,
+    @SerializedName("subject") val subjects: List<String?>?,
 )
